@@ -181,7 +181,7 @@ td.warn,.bd.warn{font-weight:700;background:#fde68a;color:#78350f;animation:pisc
   <button class="btn" data-act="edit" id="be">✏️ Modo edição</button>
   <button class="btn pri" data-act="save">💾 Salvar</button>
   <button class="btn" onclick="sairPainel()">🔒 Sair</button>
-  <span id="ind"></span>
+  <span id="ind"></span><span id="nuv" style="font-size:12px"></span>
   <span style="flex:1"></span>
   <button class="btn" data-act="dl" data-pres="0">📥 Backup editável</button>
   <button class="btn pri" data-act="dl" data-pres="1">🎤 Baixar apresentação</button>
@@ -223,7 +223,7 @@ function load(){let a=null,b=null;try{a=JSON.parse(localStorage.getItem('tg_com1
 let S=load(),open=null,edit=false,nw=null,npName='',pend=[];
 const T=(k,d)=>`<span data-t="${k}">${S.texts[k]??d}</span>`;
 function save(){S.ts=Date.now();try{localStorage.setItem('tg_com1',JSON.stringify(S))}catch(e){}
- $('#ind').textContent='✔ Salvo';clearTimeout(save.t);save.t=setTimeout(()=>$('#ind').textContent='',1800)}
+ $('#ind').textContent='✔ Salvo';clearTimeout(save.t);save.t=setTimeout(()=>$('#ind').textContent='',1800);if(typeof nuvemPush==='function')nuvemPush()}
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;'),sum=(a,k)=>a.reduce((s,d)=>s+(+d[k]||0),0);
 const inp=(p,v,t='text',x='')=>`<input type="${t}" value="${String(v).replace(/"/g,'&quot;')}" data-p="${p}" ${x}>`,
  sel=(p,v,o)=>`<select data-p="${p}">${o.map(x=>`<option ${x==v?'selected':''}>${esc(x)}</option>`).join('')}</select>`;
@@ -519,7 +519,7 @@ async function gateEnter(){
   msg.textContent = "Verificando...";
   try{
     if(await gateCheck(pw)){
-      window.TG_PW = pw;
+      window.TG_PW = pw; nuvemInit();
       (document.getElementById("gkeep").checked ? localStorage : sessionStorage).setItem("tg_pw", pw);
       document.getElementById("gate").style.display = "none";
       document.getElementById("gpw").value = ""; msg.textContent = "";
@@ -535,8 +535,46 @@ function sairPainel(){
   if(!location.protocol.startsWith("http") || S.pres){ g.style.display = "none"; return; } // arquivo local ou apresentação exportada
   document.getElementById("gpw").addEventListener("keydown", e => { if(e.key === "Enter") gateEnter(); });
   let sv = ""; try{ sv = sessionStorage.getItem("tg_pw") || localStorage.getItem("tg_pw") || ""; }catch(e){}
-  if(sv){ try{ if(await gateCheck(sv)){ window.TG_PW = sv; g.style.display = "none"; return; } }catch(e){} }
+  if(sv){ try{ if(await gateCheck(sv)){ window.TG_PW = sv; g.style.display = "none"; nuvemInit(); return; } }catch(e){} }
 })();
+</script>
+
+<script>
+// ---- salvamento no servidor (Vercel + Redis): o mesmo painel em qualquer navegador ou aparelho ----
+let nuvemOn = false, nuvemT = null;
+function nuvemInd(t, erro){ const e = document.getElementById("nuv"); if(e){ e.textContent = t; e.style.color = erro ? "#dc2626" : ""; } }
+async function nuvemReq(method, body){
+  const r = await fetch("/api/estado", { method, headers: { "x-senha": encodeURIComponent(window.TG_PW || ""), "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
+  const j = await r.json().catch(() => ({}));
+  if(r.status === 401){ sairPainel(); throw new Error("Senha expirada"); }
+  if(!r.ok || !j.ok) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+function nuvemAdotar(b){ S = norm(b); syncTeam(S); try{ localStorage.setItem("tg_com1", JSON.stringify(S)); }catch(e){} render(); }
+// Ao abrir: se o servidor tem versão mais nova, usa a dele; se este navegador tem a mais nova, sobe para o servidor.
+async function nuvemInit(){
+  if(S.pres || !location.protocol.startsWith("http")) return;
+  try{
+    const b = (await nuvemReq("GET")).estado;
+    nuvemOn = true;
+    if(b && (+b.ts || 0) > (+S.ts || 0)){ nuvemAdotar(b); nuvemInd("☁️ Carregado do servidor"); }
+    else if((+S.ts || 0) > 0 && (!b || S.ts > (+b.ts || 0))){ await nuvemReq("POST", S); nuvemInd("☁️ Enviado ao servidor"); }
+    else nuvemInd("☁️ Servidor ligado");
+  }catch(e){ nuvemOn = false; nuvemInd("⚠️ Servidor: " + e.message + " (salvando só neste navegador)", true); }
+}
+function nuvemPush(){
+  if(!nuvemOn || S.pres) return;
+  clearTimeout(nuvemT);
+  nuvemT = setTimeout(async () => {
+    try{ await nuvemReq("POST", S); nuvemInd("☁️ Salvo no servidor"); }
+    catch(e){ nuvemInd("⚠️ Não salvou no servidor: " + e.message, true); }
+  }, 700);
+}
+// Ao voltar para a aba: se outro aparelho salvou algo mais novo, traz para cá.
+document.addEventListener("visibilitychange", async () => {
+  if(document.visibilityState !== "visible" || !nuvemOn) return;
+  try{ const b = (await nuvemReq("GET")).estado; if(b && (+b.ts || 0) > (+S.ts || 0)) nuvemAdotar(b); }catch(e){}
+});
 </script>
 
 </body></html>
