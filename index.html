@@ -145,6 +145,21 @@ tr.nr td:first-child{border-left:5px solid var(--nc)}
 .pdesc{font-size:13px;color:var(--mut);margin:0 0 12px}.md>div{max-height:92vh;overflow:auto}
 #undo{position:fixed;left:20px;bottom:20px;z-index:9998;display:flex;flex-direction:column;gap:8px;max-width:calc(100vw - 40px)}
 #undo .ut{background:var(--c);border:1px solid var(--acc);border-radius:12px;padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;box-shadow:0 6px 20px #0003}
+main{max-width:1400px}
+/* sem barra de rolagem horizontal no computador: tabelas se ajustam e o texto quebra em linhas */
+.wrap{overflow-x:visible}
+table{table-layout:auto}
+th,td{padding:8px 9px;font-size:13px;overflow-wrap:anywhere}
+td.n,th.n{white-space:normal;width:auto}
+td input,td select{min-width:0;padding:5px 6px;font-size:12.5px}
+td .st{display:flex;flex-direction:column;gap:4px}
+td small{display:block;line-height:1.3}
+table.cond th:first-child,table.cond td:first-child{width:34%;text-align:left}
+@media(max-width:900px){.wrap{overflow-x:auto}}
+/* alertas: vermelho = passou do limite · amarelo piscando = chegou no limite (um a mais e fica vermelho) */
+@keyframes pisca{0%,100%{background:#fde68a;color:#78350f}50%{background:transparent;color:inherit}}
+td.warn,.bd.warn{font-weight:700;background:#fde68a;color:#78350f;animation:pisca 1.1s ease-in-out infinite}
+@media(prefers-reduced-motion:reduce){td.warn,.bd.warn{animation:none}}
 </style>
 </head>
 <body>
@@ -192,7 +207,7 @@ const MN=s=>{const[y,m]=s.split('-');return['jan','fev','mar','abr','mai','jun',
 // Tipos de ocorrência e limite de tolerância por mês (sugestões: ajuste em ⚙️ Configurar)
 const OT=[['Falta injustificada',0],['Sumiu / ficou offline sem avisar',1],['Relatório diário não preenchido',2],['Relatório semanal não preenchido',0],[ABT,2],['Não respondeu no grupo',2],['Tarefa não feita ou fora do prazo',2],['Atraso no início do expediente',3],['Outro',1]];
 const D0={ts:0,texts:{},view:'rank',per:'m',ym:TD.slice(0,7),team:['Adriana','Bruna','Caroline'].map(n=>({n})),deals:[],occ:[],abs:[],
- trash:[],rules:{pct:30,pctRen:15,fx:7.5,start:TD.slice(0,7)+'-01',abm:20,sla:30,pay:10,tol:Object.fromEntries(OT)}};
+ trash:[],rules:{modoNovo:'pct',pct:30,fixNovo:0,modoRen:'fix',pctRen:15,fixRen:50,fx:7.5,start:TD.slice(0,7)+'-01',abm:20,sla:30,pay:10,tol:Object.fromEntries(OT)}};
 function norm(s){const d=D0.rules;s.deals=s.deals||[];s.occ=s.occ||[];s.abs=s.abs||[];s.team=s.team||[];s.texts=s.texts||{};s.rules={...d,...(s.rules||{})};s.rules.tol={...d.tol,...s.rules.tol};s.trash=s.trash||[];migAndreza(s);return s}
 // Uma vez só: tira a Andreza da equipe e não deixa a sincronização trazer de volta (dá para restaurar pela lista de excluídas).
 function migAndreza(s){if(s.migA)return;s.migA=1;const n='Andreza',mine=a=>(s[a]||[]).filter(d=>d.who===n);
@@ -213,17 +228,26 @@ const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;'),sum=(a,k)=>a.r
 const inp=(p,v,t='text',x='')=>`<input type="${t}" value="${String(v).replace(/"/g,'&quot;')}" data-p="${p}" ${x}>`,
  sel=(p,v,o)=>`<select data-p="${p}">${o.map(x=>`<option ${x==v?'selected':''}>${esc(x)}</option>`).join('')}</select>`;
 // ---- regras de cálculo ----
-const com=d=>(+d.val||0)*((d.ren?+S.rules.pctRen:+S.rules.pct)||0)/100;
+// Cada tipo (novo / renovação) paga por % do valor OU por valor fixo (sempre em R$). Muda em ⚙️ Configurar.
+const bonusVal=(ren,val,cur)=>{const r=S.rules,m=ren?r.modoRen:r.modoNovo;
+ if(m==='fix')return{v:+(ren?r.fixRen:r.fixNovo)||0,c:'BRL'};
+ return{v:(+val||0)*((ren?+r.pctRen:+r.pct)||0)/100,c:cur==='BRL'?'BRL':'GBP'}};
+const bonus=d=>bonusVal(!!d.ren,d.val,cc(d)),com=d=>bonus(d).v,fmb=d=>{const b=bonus(d);return mon(b.v,b.c)},
+ mSumB=a=>a.reduce((o,x)=>{const b=bonus(x);o[b.c]+=b.v;return o},M0()),
+ rt=ren=>{const r=S.rules;return (ren?r.modoRen:r.modoNovo)==='fix'?mon(ren?r.fixRen:r.fixNovo,'BRL')+' fixos':(ren?r.pctRen:r.pct)+'%'},
+ prev=()=>{const b=bonusVal(nw.ren,nw.val,nw.cur),fix=(nw.ren?S.rules.modoRen:S.rules.modoNovo)==='fix';return `Bonificação: <b>${mon(b.v,b.c)}</b> (${fix?'valor fixo por fechamento':rt(nw.ren)+' de '+mon(nw.val,nw.cur)})`},
+ cfgBox=(tit,mk,pk,fk)=>{const R=S.rules;return `<div><label>${tit}: como pagar</label><select data-p="rules.${mk}"><option value="pct" ${R[mk]!='fix'?'selected':''}>Porcentagem (%)</option><option value="fix" ${R[mk]=='fix'?'selected':''}>Valor fixo (R$)</option></select></div><div><label>${tit}: ${R[mk]=='fix'?'valor fixo por fechamento (R$)':'porcentagem sobre o valor (%)'}</label>${inp('rules.'+(R[mk]=='fix'?fk:pk),R[R[mk]=='fix'?fk:pk],'number','step=any min=0')}</div>`};
 const monthsAll=()=>[...new Set([...S.deals.map(d=>ymo(d.d)),...S.occ.map(o=>ymo(o.d)),...S.abs.map(a=>ymo(a.d)),S.ym].filter(Boolean))].sort();
 const mos=p=>p=='m'?[S.ym]:monthsAll();
 const absDay=(who,m)=>{const o={};S.abs.filter(a=>a.who===who&&ymo(a.d)==m).forEach(a=>o[a.d]=(o[a.d]||0)+(+a.n||0));return o};
 const lowDays=(who,m)=>{const g=+S.rules.abm||0;return g?Object.values(absDay(who,m)).filter(n=>n<g).length:0};
 const cntOcc=(who,m,t)=>S.occ.filter(o=>o.who===who&&ymo(o.d)==m&&o.tipo===t).length+(t==ABT?lowDays(who,m):0);
+const near=(who,m)=>OT.filter(([t])=>{const l=+S.rules.tol[t]||0;return l>0&&cntOcc(who,m,t)==l}).map(([t])=>t+' ×'+cntOcc(who,m,t));
 const why=(who,m)=>OT.filter(([t])=>cntOcc(who,m,t)>(+S.rules.tol[t]||0)).map(([t])=>t+' ×'+cntOcc(who,m,t));
-function calc(per){const M=mos(per),P=S.team.map((p,i)=>{const ds=S.deals.filter(d=>d.who===p.n&&M.includes(ymo(d.d)));let pago=M0();const bm=[];
-  M.forEach(m=>{const br=mSum(ds.filter(d=>ymo(d.d)==m),com),bad=why(p.n,m);if(bad.length)bm.push({m,bad,br});else pago=mPlus(pago,br)});
-  const bruto=mSum(ds,com),by={};TIPOS.forEach(t=>{const a=ds.filter(d=>d.tipo==t);by[t]={n:a.length,fat:mSum(a,d=>d.val),com:mSum(a,com)}});
-  return{i,p,n:ds.length,novos:ds.filter(d=>!d.ren).length,ren:ds.filter(d=>d.ren).length,fat:mSum(ds,d=>d.val),bruto,pago,perdido:mMinus(bruto,pago),by,bm}});
+function calc(per){const M=mos(per),P=S.team.map((p,i)=>{const ds=S.deals.filter(d=>d.who===p.n&&M.includes(ymo(d.d)));let pago=M0();const bm=[],nears=[];
+  M.forEach(m=>{const br=mSumB(ds.filter(d=>ymo(d.d)==m)),bad=why(p.n,m),nr=near(p.n,m);if(bad.length)bm.push({m,bad,br});nr.forEach(x=>nears.push(x));pago=mPlus(pago,br)});
+  const bruto=mSumB(ds),by={};TIPOS.forEach(t=>{const a=ds.filter(d=>d.tipo==t);by[t]={n:a.length,fat:mSum(a,d=>d.val),com:mSumB(a)}});
+  return{i,p,n:ds.length,novos:ds.filter(d=>!d.ren).length,ren:ds.filter(d=>d.ren).length,fat:mSum(ds,d=>d.val),bruto,pago,perdido:M0(),by,bm,nears:[...new Set(nears)]}});
  P.sort((a,b)=>eq(b.pago)-eq(a.pago)||eq(b.bruto)-eq(a.bruto)||eq(b.fat)-eq(a.fat));const tt=k=>P.reduce((s,x)=>s+x[k],0),tm=k=>mPlus(M0(),...P.map(x=>x[k]));
  return{P,M,n:tt('n'),novos:tt('novos'),ren:tt('ren'),fat:tm('fat'),bruto:tm('bruto'),pago:tm('pago'),perdido:tm('perdido'),by:Object.fromEntries(TIPOS.map(t=>[t,{n:P.reduce((s,x)=>s+x.by[t].n,0),fat:mPlus(M0(),...P.map(x=>x.by[t].fat)),com:mPlus(M0(),...P.map(x=>x.by[t].com))}]))}}
 // Excluir não apaga de vez: vai para a "lixeira" e aparece, só para o administrador, a pergunta se quer restaurar.
@@ -237,29 +261,29 @@ function restoreTrash(id){const t=S.trash.find(x=>x.id===id);if(!t)return;
  else{S.deals.push(t.deal);if(t.deal.nid)S.ign=(S.ign||[]).filter(x=>x!==t.deal.nid)}
  S.trash=S.trash.filter(x=>x.id!==id);pend=pend.filter(x=>x!==id);save()}
 const mnav=(pills,lt)=>`<div class="pills${lt?' lt':''}">${pills?[['m','Mensal'],['all','Acumulado']].map(([k,l])=>`<button class="${S.per==k?'on':''}" data-act="per" data-k="${k}">${l}</button>`).join(''):''}${!pills||S.per=='m'?`<button class="mv" data-act="mv" data-k="-1" aria-label="Mês anterior">‹</button><b>${MN(S.ym)}</b><button class="mv" data-act="mv" data-k="1" aria-label="Próximo mês">›</button>`:''}</div>`;
-const stat=(x)=>x.bm.length?`<span class="bd no" title="${esc(x.bm.map(b=>MN(b.m)+': '+b.bad.join(', ')).join(' | '))}">🚫 ${S.per=='m'?esc(x.bm[0].bad.join(', ')):x.bm.length+' mês(es) bloqueado(s)'}</span>`:'<span class="bd ok">✅ Elegível</span>';
+const stat=(x)=>x.bm.length?`<span class="bd no" title="${esc(x.bm.map(b=>MN(b.m)+': '+b.bad.join(', ')).join(' | '))}">🔴 ${S.per=='m'?esc(x.bm[0].bad.join(', ')):'passou do limite em '+x.bm.length+' mês(es)'}</span>`:x.nears.length?`<span class="bd warn" title="Chegou no limite: um a mais e fica vermelho">🟡 ${S.per=='m'?esc(x.nears.join(', ')):'no limite'}</span>`:'<span class="bd ok">✅ Em dia</span>';
 // ---- telas ----
 function vRank(){const c=calc(S.per),L=c.P[0],lead=L&&eq(L.pago)>0,m=S.per=='m',kp=(ic,t,v,s,cls='')=>`<div class="card cat sm ${cls}"><div class="hd"><span class="ic">${ic}</span><b>${t}</b></div><div class="n">${v}</div><small>${s}</small></div>`;
  return `<section class="hero"><div><p class="lab">${EMP}</p><h1>${T('t1','Ranking de Bonificação')}</h1>${mnav(1)}
- <p class="sub">${m?'Apuração de '+MN(S.ym):'Acumulado de todos os meses lançados'}. Bonificação de ${S.rules.pct}% sobre cada fechamento novo e ${S.rules.pctRen}% sobre renovações, paga a quem cumpre as condições do mês.</p></div>
+ <p class="sub">${m?'Apuração de '+MN(S.ym):'Acumulado de todos os meses lançados'}. Bonificação: ${rt(0)} por fechamento novo e ${rt(1)} por renovação, o valor sempre conta. Quem passa dos limites de faltas e ocorrências fica em alerta vermelho.</p></div>
  <div class="spot">${lead?`<small>👑 Maior bonificação a receber</small><b>${esc(L.p.n)}</b><small>${fm(L.pago)}</small>`:'<small>🚀 Período aberto</small><b>Sem bonificação ainda</b><small>Feche e cumpra as condições!</small>'}</div></section>
  <div class="card adm np"><h3>➕ Nova colaboradora</h3><small style="display:block;margin-bottom:10px">Adicione quem vai participar do ranking. Ela já entra calculando assim que você registrar um fechamento para ela.</small>
  <div class="row" style="justify-content:flex-start;margin-top:0"><input id="npIn" placeholder="Nome da colaboradora" value="${esc(npName||'')}" data-npn="1" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();document.querySelector('[data-act=addp2]').click();}" style="flex:1;max-width:320px"><button class="btn pri" data-act="addp2">Adicionar</button></div></div>
- <div class="cats">${kp('📄','Fechamentos',c.n,`${c.novos} novos · ${c.ren} renovações`)}${kp('💷','Valor fechado',fm(c.fat),'soma dos fechamentos')}${kp('🎁','Bonificação gerada',fm(c.bruto),`${S.rules.pct}% novos · ${S.rules.pctRen}% renovações`)}${kp('✅','A receber',fm(c.pago),'de quem cumpriu as condições','tot')}${kp('🚫','Bloqueado',fm(c.perdido),'por falta ou condição não cumprida')}</div>
+ <div class="cats">${kp('📄','Fechamentos',c.n,`${c.novos} novos · ${c.ren} renovações`)}${kp('💷','Valor fechado',fm(c.fat),'soma dos fechamentos')}${kp('🎁','Bonificação gerada',fm(c.bruto),`${rt(0)} novos · ${rt(1)} renovações`)}${kp('✅','A receber',fm(c.pago),'soma das bonificações do período','tot')}${kp('🔴','Em alerta',c.P.filter(x=>x.bm.length).length,'colaboradora(s) acima do limite · o valor continua contando')}</div>
  <div class="cats">${TIPOS.map((t,i)=>{const k=c.by[t];return `<div class="card cat ni${i}"><div class="hd"><span class="ic">${TI[t]}</span><b>${t}</b></div><div class="n sm2">${k.n} <small>${k.n==1?'fechamento':'fechamentos'}</small></div><small>${fm(k.fat)} fechados · bonificação ${fm(k.com)}</small>
  <div class="ppl">${c.P.filter(x=>x.by[t].n).map(x=>`<div><span>${esc(x.p.n)}</span><b>${fm(x.by[t].com)}</b></div>`).join('')||'<div><span>Sem fechamentos ainda</span></div>'}</div></div>`}).join('')}</div>
  <div class="pod">${c.P.slice(0,3).map((x,r)=>`<div class="card pd r${r}${r==0&&eq(x.pago)>0?' lead1':''}" data-act="open" data-i="${x.i}"><div class="med">${MED[r]}</div><h3>${esc(x.p.n)}</h3><div class="pts">${fm(x.pago)}</div><small>a receber · ${x.n} ${x.n==1?'fechamento':'fechamentos'}</small></div>`).join('')}</div>
  <div class="wrap"><table><tr><th class="n">Pos.</th><th>Colaboradora</th>${TIPOS.map((t,i)=>`<th class="n ni${i}">${TI[t]} ${t}<br><small>valor fechado</small></th>`).join('')}<th class="n">Novos</th><th class="n">Renov.</th><th class="n">Valor fechado</th><th class="n">Bonificação gerada</th><th>Situação</th><th class="n">A receber</th></tr>
  ${c.P.map((x,r)=>`<tr class="${r==0&&eq(x.pago)>0?'first':''}" data-act="open" data-i="${x.i}"><td class="n">${r<3?MED[r]:r+1}</td><td><b>${esc(x.p.n)}</b></td>${TIPOS.map(t=>`<td class="n">${fm(x.by[t].fat)}</td>`).join('')}<td class="n">${x.novos}</td><td class="n">${x.ren}</td><td class="n">${fm(x.fat)}</td><td class="n">${fm(x.bruto)}</td><td>${stat(x)}</td><td class="n"><b class="${eq(x.pago)>0?'pos':''}">${fm(x.pago)}</b></td></tr>`).join('')}
  <tr class="tfo"><td class="n">➕</td><td>Total geral</td>${TIPOS.map(t=>`<td class="n">${fm(c.by[t].fat)}</td>`).join('')}<td class="n">${c.novos}</td><td class="n">${c.ren}</td><td class="n">${fm(c.fat)}</td><td class="n">${fm(c.bruto)}</td><td></td><td class="n">${fm(c.pago)}</td></tr></table></div>
- <div class="card" style="margin-top:18px"><h3>📋 Condições para receber${m?' em '+MN(S.ym):''}</h3><small style="display:block;margin-bottom:10px">Cada tipo tem um limite por mês. Passou do limite, a bonificação daquele mês fica bloqueada.</small>
- <div class="wrap"><table><tr><th>Colaboradora</th>${OT.map(([t])=>`<th class="n">${esc(t)}<br><small>máx. ${S.rules.tol[t]}/mês</small></th>`).join('')}</tr>
- ${[...c.P].sort((a,b)=>a.p.n.localeCompare(b.p.n)).map(x=>`<tr><td><b>${esc(x.p.n)}</b></td>${OT.map(([t])=>{const n=c.M.reduce((s,mm)=>s+cntOcc(x.p.n,mm,t),0);return `<td class="n${m&&n>(+S.rules.tol[t]||0)?' neg':''}">${n}</td>`}).join('')}</tr>`).join('')}</table></div></div>
+ <div class="card" style="margin-top:18px"><h3>📋 Condições${m?' em '+MN(S.ym):''}</h3><small style="display:block;margin-bottom:10px">Cada tipo tem um limite por mês. <b class="neg" style="padding:0 6px;border-radius:6px">Vermelho</b> = passou do limite. <b class="warn" style="padding:0 6px;border-radius:6px">Amarelo piscando</b> = chegou no limite. O valor da bonificação continua contando.</small>
+ ${(()=>{const pp=[...c.P].sort((a,b)=>a.p.n.localeCompare(b.p.n));return `<div class="wrap"><table class="cond"><tr><th>Condição</th>${pp.map(x=>`<th class="n">${esc(x.p.n)}</th>`).join('')}</tr>
+ ${OT.map(([t])=>{const l=+S.rules.tol[t]||0;return `<tr><td><b>${esc(t)}</b><small>máx. ${l}/mês</small></td>${pp.map(x=>{const n=c.M.reduce((s,mm)=>s+cntOcc(x.p.n,mm,t),0);return `<td class="n${m&&n>l?' neg':m&&l>0&&n==l?' warn':''}">${n}</td>`}).join('')}</tr>`}).join('')}</table></div>`})()}</div>
  ${(S.ignP||[]).length?`<div class="card adm" style="margin-top:14px"><small style="display:block;margin-bottom:6px">🚫 Colaboradoras excluídas (não voltam sozinhas na sincronização):</small><div class="chips">${S.ignP.map(n=>`<span class="chip">${esc(n)}<button data-act="unignp" data-n="${esc(n)}" title="Restaurar">↩</button></span>`).join('')}</div></div>`:''}`}
-function vRules(){const R=S.rules,t=R.tol,x=gbp(100),cl=[
+function vRules(){const R=S.rules,t=R.tol,x=gbp(100),ex=(ren,c)=>{const b=bonusVal(ren,100,c);return mon(b.v,b.c)},cl=[
  ['CLÁUSULA 1ª – DO OBJETO',[`Este regulamento disciplina o Programa de Bonificação em valores da ${EMP}, aplicável aos fechamentos de Marketing (MKT Digital UK) e de Aluguel de Motos.`,`A bonificação é paga na moeda do fechamento (libras £ ou reais R$), calculada sobre o valor de cada fechamento, e depende do cumprimento das condições deste regulamento.`]],
- ['CLÁUSULA 2ª – DA BONIFICAÇÃO',[`Fechamento novo: ${R.pct}% do valor fechado.`,`Renovação: ${R.pctRen}% do valor renovado.`,`No Marketing, o tipo do fechamento vem do status registrado no Notion: “Publicado” é fechamento novo (${R.pct}%) e “Renovação” é renovação (${R.pctRen}%).`,`Exemplo: um fechamento novo de ${x} gera ${gbp(100*R.pct/100)} de bonificação; uma renovação de ${x} gera ${gbp(100*R.pctRen/100)}. Em reais vale a mesma regra: ${mon(100,'BRL')} novo gera ${mon(100*R.pct/100,'BRL')}.`,`Os fechamentos de Marketing são lidos automaticamente da página de clientes fechados do Notion quando estão preenchidos o nome do cliente, o valor, a data, o status e o comprovante. Os de Aluguel de Motos são lançados manualmente pela coordenação.`,`Fechamento com dados incompletos não gera bonificação até ser regularizado.`]],
- ['CLÁUSULA 3ª – DAS CONDIÇÕES PARA RECEBER',[`A bonificação é apurada por mês. Só recebe a do mês quem cumpriu as condições abaixo, dentro dos limites de tolerância.`,`Os fechamentos de um mês bloqueado continuam registrados, mas a bonificação daquele mês não é paga nem acumulada para os meses seguintes.`,
+ ['CLÁUSULA 2ª – DA BONIFICAÇÃO',[`Fechamento novo: ${R.modoNovo==='fix'?'valor fixo de '+mon(R.fixNovo,'BRL')+' por fechamento':R.pct+'% do valor fechado'}.`,`Renovação: ${R.modoRen==='fix'?'valor fixo de '+mon(R.fixRen,'BRL')+' por renovação':R.pctRen+'% do valor renovado'}.`,`No Marketing, o tipo do fechamento vem do status registrado no Notion: “Publicado” é fechamento novo (${rt(0)}) e “Renovação” é renovação (${rt(1)}).`,`Exemplo: um fechamento novo de ${x} gera ${ex(0,'GBP')} de bonificação; uma renovação de ${x} gera ${ex(1,'GBP')}. Em reais: um fechamento novo de ${mon(100,'BRL')} gera ${ex(0,'BRL')} e uma renovação de ${mon(100,'BRL')} gera ${ex(1,'BRL')}.${R.modoNovo==='fix'||R.modoRen==='fix'?' O valor fixo é sempre pago em reais, seja qual for a moeda do fechamento.':''}`,`Os fechamentos de Marketing são lidos automaticamente da página de clientes fechados do Notion quando estão preenchidos o nome do cliente, o valor, a data, o status e o comprovante. Os de Aluguel de Motos são lançados manualmente pela coordenação.`,`Fechamento com dados incompletos não gera bonificação até ser regularizado.`]],
+ ['CLÁUSULA 3ª – DAS CONDIÇÕES E LIMITES',[`A bonificação é apurada por mês. As condições abaixo têm limites de tolerância: ao chegar no limite o painel avisa em amarelo e, ao passar dele, em vermelho, para atenção da coordenação.`,`O alerta não bloqueia nem reduz o valor: a bonificação continua sendo contada e entra normalmente no ranking.`,
   `Faltas: no máximo ${t['Falta injustificada']} falta(s) injustificada(s) no mês.`,
   `Relatórios: o relatório diário deve ser preenchido até o fim do expediente e o semanal até o último dia útil da semana. Limite no mês: ${t['Relatório diário não preenchido']} diário(s) e ${t['Relatório semanal não preenchido']} semanal(is) não preenchido(s).`,
   `Abordagens: mínimo de ${R.abm} abordagens por dia trabalhado, registradas na aba Abordagens. Limite de ${t[ABT]} dia(s) abaixo da meta no mês.`,
@@ -276,23 +300,23 @@ function vRules(){const R=S.rules,t=R.tol,x=gbp(100),cl=[
  <div class="card doc">${cl.map(([h,ps],i)=>`<h3>${h}</h3><ol>${ps.map((p,j)=>`<li><b>${i+1}.${j+1}</b>${p}</li>`).join('')}</ol>`).join('')}</div>`}
 function vDeals(){const F=S.fil||'all',M=S.filM||'all',all=S.deals,meses=[...new Set(all.map(d=>ymo(d.d)).filter(Boolean))].sort().reverse(),byT=a=>M=='all'?a:a.filter(d=>ymo(d.d)==M),
  ds=all.map((d,i)=>({d,i})).filter(x=>(F=='all'||x.d.tipo==F)&&(M=='all'||ymo(x.d.d)==M)).sort((a,b)=>a.d.d<b.d.d?1:-1),em=M!='all'?' em '+MN(M):'',cn=n=>n==1?'fechamento':'fechamentos',
- ppl=a=>S.team.map(p=>{const z=byT(a).filter(d=>d.who===p.n);return `<div><span>${esc(p.n)} (${z.length})</span><b>${fm(mSum(z,com))}</b></div>`}).join(''),
- cd=(cls,ic,t,a)=>{const z=byT(a);return `<div class="card cat ${cls}"><div class="hd"><span class="ic">${ic}</span><b>${t}</b></div><div class="n">${z.length}</div><small>${cn(z.length)}${em} · ${fm(mSum(z,d=>d.val))} fechados</small><div class="ppl"><div><span><b>Bonificação gerada</b></span><b>${fm(mSum(z,com))}</b></div>${ppl(a)}</div></div>`};
- return `<h1>${T('t2','Fechamentos')}</h1><p class="sub">Marketing vem do Notion (botão 🔄 Sincronizar). Aluguel de Motos é lançado aqui. A bonificação de cada fechamento é calculada sozinha: no Notion, status “Publicado” = novo (${S.rules.pct}%) e “Renovação” (${S.rules.pctRen}%). Vale para libras (£) e reais (R$).</p>
+ ppl=a=>S.team.map(p=>{const z=byT(a).filter(d=>d.who===p.n);return `<div><span>${esc(p.n)} (${z.length})</span><b>${fm(mSumB(z))}</b></div>`}).join(''),
+ cd=(cls,ic,t,a)=>{const z=byT(a);return `<div class="card cat ${cls}"><div class="hd"><span class="ic">${ic}</span><b>${t}</b></div><div class="n">${z.length}</div><small>${cn(z.length)}${em} · ${fm(mSum(z,d=>d.val))} fechados</small><div class="ppl"><div><span><b>Bonificação gerada</b></span><b>${fm(mSumB(z))}</b></div>${ppl(a)}</div></div>`};
+ return `<h1>${T('t2','Fechamentos')}</h1><p class="sub">Marketing vem do Notion (botão 🔄 Sincronizar). Aluguel de Motos é lançado aqui. A bonificação de cada fechamento é calculada sozinha: no Notion, status “Publicado” = novo (${rt(0)}) e “Renovação” (${rt(1)}). A porcentagem vale para libras (£) e reais (R$); valor fixo é sempre em reais.</p>
  <div class="nw"><b>➕ Novo fechamento:</b>${TIPOS.map((t,i)=>`<button class="btn ni${i}" data-act="new" data-k="${t}">${TI[t]} ${t}</button>`).join('')}</div>
  <div class="cats">${TIPOS.map((t,i)=>cd('ni'+i,TI[t],t,all.filter(d=>d.tipo==t))).join('')}${cd('tot','➕','Total geral',all)}</div>
  <div class="flt">${[['all','📋 Todos',byT(all).length],...TIPOS.map(t=>[t,TI[t]+' '+t,byT(all.filter(d=>d.tipo==t)).length])].map(([k,l,n])=>`<button class="${F==k?'on':''}" data-act="fil" data-k="${k}">${l} (${n})</button>`).join('')}
  <select data-fm="1" aria-label="Filtrar por mês"><option value="all" ${M=='all'?'selected':''}>📅 Todos os meses</option>${meses.map(m=>`<option value="${m}" ${M==m?'selected':''}>${MN(m)}</option>`).join('')}</select></div>
- <div class="wrap"><table><tr><th>Linha</th><th>Origem</th><th>Data</th><th>Colaboradora</th><th>Cliente</th><th>Plano</th><th>Venc.</th><th class="n">Valor</th><th>Moeda</th><th>Tipo</th><th class="n">%</th><th class="n">Bonificação</th><th>Mês</th><th></th></tr>
- ${ds.map(({d,i})=>{const nt=d.src==='notion',bad=why(d.who,ymo(d.d));return `<tr class="nr ni${TIPOS.indexOf(d.tipo)}"><td><span class="nb">${TI[d.tipo]} ${d.tipo}</span></td><td>${nt?'🔄 Notion':'✍️ Manual'}</td>
+ <div class="wrap"><table><tr><th>Linha / origem</th><th>Data</th><th>Colaboradora</th><th>Cliente</th><th>Plano / venc.</th><th>Valor</th><th>Tipo</th><th class="n">Bonificação</th><th>Mês</th><th></th></tr>
+ ${ds.map(({d,i})=>{const nt=d.src==='notion',bad=why(d.who,ymo(d.d)),nr=near(d.who,ymo(d.d));return `<tr class="nr ni${TIPOS.indexOf(d.tipo)}"><td><span class="nb">${TI[d.tipo]} ${d.tipo}</span><small>${nt?'🔄 Notion':'✍️ Manual'}</small></td>
  <td>${nt?fd(d.d):inp(`deals.${i}.d`,d.d,'date')}</td><td>${nt?esc(d.who):sel(`deals.${i}.who`,d.who,S.team.map(p=>p.n))}</td><td>${nt?esc(d.cli):inp(`deals.${i}.cli`,d.cli)}</td>
- <td>${esc(d.plano||'')}</td><td>${d.venc?esc(fd(d.venc)):''}</td><td>${inp(`deals.${i}.val`,d.val||0,'number','min=0 step=0.01')}</td><td>${curSel(`deals.${i}.cur`,cc(d))}</td><td>${sel(`deals.${i}.ren`,d.ren?'Renovação':'Novo',['Novo','Renovação'])}</td><td class="n">${d.ren?S.rules.pctRen:S.rules.pct}%</td><td class="n"><b>${mon(com(d),cc(d))}</b></td>
- <td title="${esc(bad.join(', '))}">${bad.length?'🚫 bloqueado':'✅'}</td><td><button class="btn" data-act="deld" data-i="${i}" aria-label="Excluir">✕</button></td></tr>`}).join('')||`<tr><td colspan=14>Nenhum fechamento ${F=='all'?'':'de '+F+' '}${M=='all'?'':'em '+MN(M)+' '}ainda.</td></tr>`}
- <tr class="tfo"><td colspan=5>Total ${F=='all'?'geral':TI[F]+' '+F}${em}: ${ds.length} ${cn(ds.length)}</td><td></td><td></td><td class="n">${fm(mSum(ds.map(x=>x.d),d=>d.val))}</td><td></td><td></td><td></td><td class="n">${fm(mSum(ds.map(x=>x.d),com))}</td><td></td><td></td></tr></table></div>
+ <td>${esc(d.plano||'—')}<small>${d.venc?'vence '+esc(fd(d.venc)):''}</small></td><td><div class="st">${inp(`deals.${i}.val`,d.val||0,'number','min=0 step=0.01')}${curSel(`deals.${i}.cur`,cc(d))}</div></td><td><div class="st">${sel(`deals.${i}.ren`,d.ren?'Renovação':'Novo',['Novo','Renovação'])}<small>${rt(d.ren)}</small></div></td><td class="n"><b>${fmb(d)}</b></td>
+ <td title="${esc((bad.length?bad:nr).join(', '))}">${bad.length?'🔴 alerta':nr.length?'<span class="bd warn">🟡 limite</span>':'✅'}</td><td><button class="btn" data-act="deld" data-i="${i}" aria-label="Excluir">✕</button></td></tr>`}).join('')||`<tr><td colspan=10>Nenhum fechamento ${F=='all'?'':'de '+F+' '}${M=='all'?'':'em '+MN(M)+' '}ainda.</td></tr>`}
+ <tr class="tfo"><td colspan=4>Total ${F=='all'?'geral':TI[F]+' '+F}${em}: ${ds.length} ${cn(ds.length)}</td><td></td><td class="n">${fm(mSum(ds.map(x=>x.d),d=>d.val))}</td><td></td><td class="n">${fm(mSumB(ds.map(x=>x.d)))}</td><td></td><td></td></tr></table></div>
  ${(S.ign||[]).length?`<div class="row" style="justify-content:flex-start"><button class="btn" data-act="unign">↩ Restaurar ${S.ign.length} removido(s) do Notion</button></div>`:''}`}
 function vOcc(){const F=S.ofil||'all',rows=S.occ.map((o,i)=>({o,i})).filter(x=>ymo(x.o.d)==S.ym&&(F=='all'||x.o.who===F)).sort((a,b)=>a.o.d<b.o.d?1:-1);
- return `<h1>${T('t8','⚠️ Ocorrências')}</h1><p class="sub">Lance o que a colaboradora deixou de cumprir no mês. Passou do limite do tipo, a bonificação do mês é bloqueada (limites em ⚙️ Configurar). Abordagens abaixo da meta entram sozinhas.</p>${mnav(0,1)}
- <div class="cats">${S.team.map(p=>{const bad=why(p.n,S.ym),tot=OT.reduce((s,[t])=>s+cntOcc(p.n,S.ym,t),0);return `<div class="card cat"><div class="hd"><b>${esc(p.n)}</b></div><div class="n">${tot}</div><small>${tot==1?'ocorrência':'ocorrências'} em ${MN(S.ym)}</small><div class="ppl">${bad.length?`<div><span>🚫 Bonificação bloqueada</span></div>${bad.map(b=>`<div><span>${esc(b)}</span></div>`).join('')}`:'<div><span>✅ Elegível</span></div>'}</div></div>`}).join('')}</div>
+ return `<h1>${T('t8','⚠️ Ocorrências')}</h1><p class="sub">Lance o que a colaboradora deixou de cumprir no mês. Chegou no limite do tipo: fica amarelo piscando. Passou: fica vermelho. O valor da bonificação continua contando (limites em ⚙️ Configurar). Abordagens abaixo da meta entram sozinhas.</p>${mnav(0,1)}
+ <div class="cats">${S.team.map(p=>{const bad=why(p.n,S.ym),nr=near(p.n,S.ym),tot=OT.reduce((s,[t])=>s+cntOcc(p.n,S.ym,t),0);return `<div class="card cat"><div class="hd"><b>${esc(p.n)}</b></div><div class="n">${tot}</div><small>${tot==1?'ocorrência':'ocorrências'} em ${MN(S.ym)}</small><div class="ppl">${bad.length?`<div><span><b class="neg">🔴 Passou do limite</b></span></div>${bad.map(b=>`<div><span>${esc(b)}</span></div>`).join('')}`:nr.length?`<div><span><b class="bd warn">🟡 No limite</b></span></div>${nr.map(b=>`<div><span>${esc(b)}</span></div>`).join('')}`:'<div><span>✅ Em dia</span></div>'}</div></div>`}).join('')}</div>
  <div style="margin-bottom:12px"><button class="btn pri" data-act="newocc">➕ Nova ocorrência</button></div>
  <div class="flt">${[['all','📋 Todas'],...S.team.map(p=>[p.n,p.n])].map(([k,l])=>`<button class="${F==k?'on':''}" data-act="ofil" data-k="${esc(k)}">${esc(l)}</button>`).join('')}</div>
  <div class="wrap"><table><tr><th>Data</th><th>Colaboradora</th><th>Tipo</th><th>Observação</th><th></th></tr>
@@ -309,13 +333,13 @@ function nwModal(){const nova=nw.who==='__nova__',pc=nw.ren?S.rules.pctRen:S.rul
  <div class="f"><div><label>Data</label><input type="date" value="${nw.d}" data-nw="d"></div><div><label>Colaboradora</label><select data-nw="who">${S.team.map(p=>`<option ${!nova&&p.n==nw.who?'selected':''}>${esc(p.n)}</option>`).join('')}<option value="__nova__" ${nova?'selected':''}>➕ Nova colaboradora…</option></select></div><div><label>Cliente</label><input value="${nw.cli.replace(/"/g,'&quot;')}" data-nw="cli"></div></div>
  ${nova?`<div class="f"><div><label>Nome da nova colaboradora</label><input value="${String(nw.newName||'').replace(/"/g,'&quot;')}" data-nw="newName" placeholder="Nome da colaboradora" autofocus></div></div>`:''}
  <div class="f"><div><label>Valor fechado (${nw.cur=='BRL'?'R$':'£'})</label><input type="number" min="0" step="0.01" value="${nw.val}" data-nw="val"></div><div><label>Moeda</label><select data-nw="cur"><option value="GBP" ${nw.cur!='BRL'?'selected':''}>£ Libra</option><option value="BRL" ${nw.cur=='BRL'?'selected':''}>R$ Real</option></select></div><div><label>Tipo</label><select data-nw="ren"><option ${!nw.ren?'selected':''}>Novo fechamento</option><option ${nw.ren?'selected':''}>Renovação</option></select></div></div>
- <p class="pdesc" id="nwprev">Bonificação: <b>${mon((+nw.val||0)*pc/100,nw.cur)}</b> (${pc}% de ${mon(nw.val,nw.cur)})</p>
+ <p class="pdesc" id="nwprev">${prev()}</p>
  <div class="row"><button class="btn" data-act="nwc" data-x="1">Cancelar</button><button class="btn pri" data-act="nwsave" data-x="1">Salvar em ${TI[nw.tipo]} ${nw.tipo}</button></div></div></div>`}
 function vConfig(){const R=S.rules,n=(p,l,v,x='')=>`<div><label>${l}</label>${inp(p,v,'number','step=any min=0 '+x)}</div>`;
  return `<h1>${T('t3','⚙️ Configurar')}</h1><p class="sub">O que você muda aqui atualiza ranking, condições e regulamento.</p>
- <div class="card" style="margin-bottom:14px"><h3>Bonificação e pagamento</h3><div class="f">${n('rules.pct','% sobre fechamento novo',R.pct)}${n('rules.pctRen','% sobre renovação',R.pctRen)}${n('rules.pay','Pago até o dia (mês seguinte)',R.pay)}${n('rules.fx','Cotação p/ ordenar o ranking (R$ por £1)',R.fx)}<div><label>Início do programa</label>${inp('rules.start',R.start,'date')}</div></div></div>
+ <div class="card" style="margin-bottom:14px"><h3>Bonificação e pagamento</h3><div class="f">${cfgBox('Fechamento novo','modoNovo','pct','fixNovo')}${cfgBox('Renovação','modoRen','pctRen','fixRen')}${n('rules.pay','Pago até o dia (mês seguinte)',R.pay)}${n('rules.fx','Cotação p/ ordenar o ranking (R$ por £1)',R.fx)}<div><label>Início do programa</label>${inp('rules.start',R.start,'date')}</div></div></div>
  <div class="card" style="margin-bottom:14px"><h3>Metas de trabalho</h3><div class="f">${n('rules.abm','Abordagens mínimas por dia',R.abm)}${n('rules.sla','Responder no grupo em até (minutos)',R.sla)}</div></div>
- <div class="card"><h3>Limite de ocorrências por mês (acima disso, a bonificação do mês é bloqueada)</h3><small style="display:block;margin-bottom:10px">0 = qualquer ocorrência bloqueia o mês. Os valores iniciais são sugestões: ajuste à sua realidade.</small><div class="f">${OT.map(([t])=>n('rules.tol.'+t,t,R.tol[t],'step=1')).join('')}</div></div>`}
+ <div class="card"><h3>Limite de ocorrências por mês (chegou no limite: amarelo piscando · passou: vermelho)</h3><small style="display:block;margin-bottom:10px">0 = qualquer ocorrência já fica em vermelho. Os valores iniciais são sugestões: ajuste à sua realidade.</small><div class="f">${OT.map(([t])=>n('rules.tol.'+t,t,R.tol[t],'step=1')).join('')}</div></div>`}
 function render(){const H=document.documentElement;H.dataset.pal=S.pal||'exec';H.dataset.theme=S.theme||'light';$('#pal').value=S.pal||'exec';
  document.body.classList.toggle('pres',!!S.pres);document.body.classList.toggle('edit',edit&&!S.pres);
  $('#nav').innerHTML=[['rank','🏆 Ranking'],['rules','📜 Regulamento'],['deals','📝 Fechamentos',1],['occ','⚠️ Ocorrências',1],['abs','📞 Abordagens',1],['config','⚙️ Configurar',1]].filter(n=>!(S.pres&&n[2])).map(([k,l,a])=>`<button class="${S.view==k?'on':''}${a?' adm':''}" data-act="tab" data-k="${k}">${l}</button>`).join('');
@@ -332,7 +356,7 @@ function dl(pres){save();const s=Object.assign({},S,{pres:pres?1:0,view:'rank'},
  const u=URL.createObjectURL(new Blob(['<!DOCTYPE html>\n'+c.outerHTML],{type:'text/html'})),l=document.createElement('a');l.href=u;l.download=pres?'Bonificacao_Apresentacao.html':'Bonificacao_Backup.html';l.click()}
 document.addEventListener('change',e=>{const t=e.target;
  if(t.dataset.nw){const k=t.dataset.nw;nw[k]=k=='ren'?t.value==='Renovação':t.value;
-  if(k=='val'){const pc=nw.ren?S.rules.pctRen:S.rules.pct,pv=$('#nwprev');if(pv)pv.innerHTML=`Bonificação: <b>${mon((+nw.val||0)*pc/100,nw.cur)}</b> (${pc}% de ${mon(nw.val,nw.cur)})`;return}
+  if(k=='val'){const pc=nw.ren?S.rules.pctRen:S.rules.pct,pv=$('#nwprev');if(pv)pv.innerHTML=`${prev()}`;return}
   if(k=='who'||k=='ren'||k=='cur')render();return}
  if(t.id=='pal'){S.pal=t.value;save();render();return}if(t.dataset.fm){S.filM=t.value;save();render();return}if(t.dataset.npn){npName=t.value;return}const p=t.dataset.p;if(!p)return;
  setPath(p,t.value);save();render()});
@@ -471,7 +495,7 @@ async function sincronizarNotionFinal(){
     if(ignorados) console.warn(ignorados + " fechamento(s) de colaboradora(s) excluída(s) não foram trazidos de volta");
     const agora = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
     let msg = "✅ Sincronizado às " + agora;
-    if(data.incompletos) { msg += " · " + data.incompletos + " incompleto(s) no Notion"; console.warn("Fechamentos incompletos no Notion (faltam valor, data, status Publicado/Renovação ou comprovante):", (data.incompletosLista || []).join(", ")); }
+    if(data.incompletos) console.warn(data.incompletos + " fechamento(s) incompleto(s) no Notion (faltam valor, data, status Publicado/Renovação ou comprovante):", (data.incompletosLista || []).join(", "));
     if(data.erros && data.erros.length) msg = "⚠️ Sincronizado com falhas às " + agora + " (veja o console)";
     if(status) status.innerText = msg;
   }catch(e){
